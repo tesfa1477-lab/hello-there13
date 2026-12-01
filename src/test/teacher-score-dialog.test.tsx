@@ -34,14 +34,30 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function openEnteredScore(keyboard = false) {
   render(<TeacherWorkspace />);
-  const row = screen.getAllByRole("row").find((candidate) => within(candidate).queryByText("ግዕዝ"));
-  if (!row) throw new Error("Missing entered score row");
+  const row = screen.getAllByRole("row").find((candidate) => within(candidate).queryByText("ሳሙኤል ታደሰ"));
+  if (!row) throw new Error("Missing ranked student row");
   if (keyboard) fireEvent.keyDown(row, { key: "Enter" });
   else fireEvent.click(row);
-  return within(screen.getByRole("dialog"));
+  return within(screen.getByTestId("score-detail-dialog"));
 }
 
-describe("teacher row-dialog score corrections", () => {
+describe("teacher unified score dialog", () => {
+  it("renders a single table without the second የገቡ ውጤቶች table", () => {
+    render(<TeacherWorkspace />);
+    expect(screen.queryByText(e.enteredScores)).toBeNull();
+    expect(screen.queryByText(e.noEntered)).toBeNull();
+    expect(screen.getAllByRole("row").length).toBeGreaterThan(0);
+  });
+
+  it("opens one modal from a ranked row containing score details and editing", () => {
+    const dialog = openEnteredScore();
+    expect(dialog.getByTestId("score-detail-dialog")).toBeTruthy();
+    expect(dialog.getByText(e.editScore)).toBeTruthy();
+    expect(dialog.getByLabelText(e.coursework)).toHaveValue(30);
+    expect(dialog.getByLabelText(e.exam)).toHaveValue(50);
+    expect(dialog.getByText("ግዕዝ")).toBeTruthy();
+  });
+
   it("opens existing values from a row and saves a correction without duplicating the assessment", async () => {
     const dialog = openEnteredScore();
     expect(dialog.getByLabelText(e.student)).toHaveValue("s1");
