@@ -1,5 +1,26 @@
 # SSMS Roadmap
 
+## Current request: teacher row-click score editing
+- [x] Remove row actions and open the existing Amharic score editor directly from score rows/cards
+- [ ] Verify dialog corrections, cancellation, offline persistence, isolation, full tests and automatic checks; commit
+
+## Current request: student hero button polish
+- [x] Align published-results action with the hero actions and verify desktop/mobile wrapping and dialog (1440, 768, 390, 320px; reload/reopen)
+- [x] Run full Vitest, inspect automatic typecheck/build checks, and commit the focused changes
+
+## Current request: multi-subject results and batch publication
+- [ ] Add additional multi-subject averages/ranks without changing per-subject scores
+- [ ] Publish verified class/level snapshots through the tenant-owned offline pipeline
+- [ ] Show only published personal results in a viewport-safe student dashboard dialog
+- [ ] Add regressions, run full tests, inspect automatic checks, and verify the signed-in flow
+
+## Current request: five-point teacher, education and credentials workflow
+- [ ] Remove teacher timetable view and verify schedules inside assigned-class details
+- [ ] Verify editable offline scores, student search, and flexible assessment points
+- [ ] Restrict teacher/class/schedule assignments to education heads
+- [ ] Verify pending teacher accounts and chairperson-only tenant-scoped credentials
+- [ ] Add rule regressions, run full tests, inspect automatic checks, and verify desktop/phone flows
+
 ## Current request: SSMS v1.2 completion directive
 - [ ] Add teacher-only assigned-schedule and offline score-entry workspace; make education-head scores read-only
 - [ ] Remove teacher student-list navigation and direct page access

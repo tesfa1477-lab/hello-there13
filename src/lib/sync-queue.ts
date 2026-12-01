@@ -1,4 +1,5 @@
 import type { Assessment, LessonSchedule, SchoolClass } from "@/types/models";
+import type { ScorePublication } from '@/lib/rules/score-publication';
 import type { Phase3Mutation } from "@/types/phase3";
 /**
  * Offline sync queue persisted in IndexedDB. Each record carries a device-generated `clientUuid`
@@ -26,6 +27,7 @@ export function currentScope(): SyncScope {
 }
 
 export type SyncPayload =
+  | { kind: 'score_publish'; data: ScorePublication }
   | { kind: "attendance"; data: AttendanceInput }
   | { kind: "attendance_correct"; data: AttendanceCorrectionInput }
   | { kind: "organization_save"; data: OrganizationChange }
@@ -42,6 +44,7 @@ export type SyncPayload =
 
 function send(p: SyncPayload, clientUuid: string): Promise<ApiResult<unknown>> {
   switch (p.kind) {
+    case 'score_publish': return api.publications.publish(p.data, clientUuid);
     case "organization_save": return api.organization.save(p.data, clientUuid);
     case "attendance_correct": return api.attendance.correct(p.data, clientUuid);
     case "phase3_save": return api.phase3.save(p.data,clientUuid);
@@ -204,8 +207,9 @@ export async function submitOrQueue(payload: SyncPayload, label: string): Promis
         : payload.kind === "organization_save" ? db.applyOrganizationChange(payload.data)
         : payload.kind === "class_save" ? db.saveClass(payload.data)
         : payload.kind === "assessment_save" ? db.saveAssessment(payload.data)
+        : payload.kind === 'score_publish' ? db.publishScores(payload.data)
         : payload.kind === "schedule_save" ? db.saveSchedule(payload.data)
-        : payload.kind === "schedule_remove" ? (db.removeSchedule(payload.data.id), null)
+        : payload.kind === "schedule_remove" ? db.removeSchedule(payload.data.id)
         : payload.kind === "attendance_correct" ? db.correctAttendance(payload.data.id, payload.data.records, payload.data.reason) : null;
       if (result && !result.ok) {
         useSyncQueue.getState().discard(item.clientUuid);

@@ -1,7 +1,7 @@
 export type OrganizationalRole =
   | "system_admin" | "school_manager" | "membership_head" | "education_head"
   | "communication_head" | "secretary" | "finance_head" | "asset_head"
-  | "mezmur_head" | "arts_head" | "department_member" | "teacher" | "student";
+  | "mezmur_head" | "arts_head" | "development_head" | "teacher" | "student";
 
 /** Legacy IDs remain valid so saved accounts and credentials do not change. */
 export type Role = OrganizationalRole
@@ -11,7 +11,8 @@ export type Role = OrganizationalRole
   | "teacher"
   | "development"
   | "mezmur"
-  | "student";
+  | "student"
+  | "department_member";
 
 export interface User {
   id: string;
@@ -280,6 +281,7 @@ export interface DepartmentMember {
 export type ProjectStatus = "planned" | "active" | "completed" | "on_hold";
 export interface DevProject {
   id: string;
+  tenant_id?: string;
   title: string;
   description: string;
   goal: string;
@@ -294,6 +296,7 @@ export interface DevProject {
 
 export interface ProgressReport {
   id: string;
+  tenant_id?: string;
   projectId: string;
   date: string;
   progress: number;
@@ -417,7 +420,7 @@ export interface SystemSettings {
   acknowledgedExpenseIds: string[];
 }
 
-export type SyncKind = "attendance" | "attendance_correct" | "organization_save" | "task_update" | "asset_issue" | "asset_return" | "finance_payment" | "phase3_save" | "phase3_read" | "class_save" | "assessment_save" | "schedule_save" | "schedule_remove";
+export type SyncKind = "attendance" | "attendance_correct" | "organization_save" | "task_update" | "asset_issue" | "asset_return" | "finance_payment" | "phase3_save" | "phase3_read" | "class_save" | "assessment_save" | "score_publish" | "schedule_save" | "schedule_remove";
 export type SyncStatus = "pending" | "syncing" | "error" | "conflict" | "synced";
 export interface SyncItem {
   clientUuid: string;

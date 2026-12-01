@@ -1,4 +1,5 @@
 import type { SchoolClass } from "@/types/models";
+import type { ScorePublication } from '@/lib/rules/score-publication';
 import type { Phase3Mutation } from "@/types/phase3";
 /**
  * SSMS `/api/v1` REST client.
@@ -152,6 +153,10 @@ route("POST", "/education/assessments", (_, body) => {
   const r = useDb.getState().saveAssessment(body as Omit<Assessment, "id" | "tenant_id">);
   return r.ok ? okR(r.value, 201) : errR(r.error, 403);
 });
+route('POST', '/education/publications', (_, body) => {
+  const r = useDb.getState().publishScores(body as ScorePublication);
+  return r.ok ? okR(r.value, 201) : errR(r.error, 403);
+});
 route("POST", "/education/schedules", (_, body) => {
   const r = useDb.getState().saveSchedule(body as Omit<LessonSchedule, "id" | "tenant_id"> & { id?: string });
   return r.ok ? okR(r.value, 201) : errR(r.error, 422);
@@ -159,8 +164,8 @@ route("POST", "/education/schedules", (_, body) => {
 route("DELETE", "/education/schedules/:id", (params) => {
   const id = params["id"] ?? "";
   if (!useDb.getState().lessonSchedules.some((lesson) => lesson.id === id)) return errR(t.errors.notFound, 404);
-  useDb.getState().removeSchedule(id);
-  return okR(null);
+  const result = useDb.getState().removeSchedule(id);
+  return result.ok ? okR(null) : errR(result.error, 403);
 });
 
 route("POST", "/organization/records", (_, body) => {
@@ -237,6 +242,7 @@ export interface AttendanceCorrectionInput { id: string; records: AttendanceReco
 export type AssetIssueInput = Omit<AssetIssue, "id" | "returnedQuantity" | "damagedOnReturn" | "missingOnReturn" | "status">;
 
 export const api = {
+  publications: { publish: (data: ScorePublication, key: string) => request('POST', '/education/publications', data, key) },
   classes: { save: (data: SchoolClass, key: string) => request("POST", "/classes", data, key) },
   assessments: { save: (data: Omit<Assessment, "id" | "tenant_id">, key: string) => request("POST", "/education/assessments", data, key) },
   schedules: {

@@ -1,4 +1,6 @@
 import { DepartmentReportAction } from '@/components/reports/DepartmentReportAction';
+import { prepareScoreResults, type ScorePublication } from '@/lib/rules/score-publication';
+import { Dialog, SafeDialogContent, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter, safeDialog } from '@/components/common/AdaptiveDialog';
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarClock, GraduationCap, NotebookPen, Plus, Trash2, UserRound } from "lucide-react";
@@ -16,7 +18,7 @@ import { LevelPick } from "@/components/common/LevelPick";
 import { cleanLevel, levelsOf } from "@/lib/rules/classes";
 import { Button } from "@/components/ui/button";
 import { Editor, Pick, Records, TabPills, Text, selectClass } from "@/components/finance/ModuleUi";
-import { findScheduleConflict, rankClass, teacherAttendanceSummary, type ScheduleError } from "@/lib/rules/education";
+import { canAssignTeachers, findScheduleConflict, rankClass, rankSubject, scoredSubjects, teacherAttendanceSummary, type ScheduleError } from "@/lib/rules/education";
 import type { Gender, TeacherSessionStatus, TeacherStatus, Weekday } from "@/types/models";
 import { t } from "@/i18n";
 import { useUrlTab } from "@/hooks/use-url-tab";
@@ -51,6 +53,8 @@ function Education() {
   const students = useDb((s) => s.students);
   const tenantId = useDb((s) => s.tenantId);
   const manage = useCan("education.manage");
+  const user = useCurrentUser();
+  const assign = canAssignTeachers(user?.role);
   const activeYear = years.find((y) => y.status === "active") ?? years[0];
   const yearClasses = classes.filter((x) => !activeYear || x.academicYearId === activeYear.id);
   const [tab, setTab] = useUrlTab(TABS, "dashboard");
@@ -61,13 +65,37 @@ function Education() {
   const [lessonEdit, setLessonEdit] = useState<LessonDraft | null>(null);
   const [attEdit, setAttEdit] = useState<{ teacherId: string; date: string; status: TeacherSessionStatus } | null>(null);
   const [lessonBusy, setLessonBusy] = useState(false);
+  const [publication, setPublication] = useState<ScorePublication | null>(null);
+  const [publishBusy, setPublishBusy] = useState(false);
 
   const tName = (id: string) => teachers.find((x) => x.id === id)?.fullName ?? "—";
   const cName = (id: string) => classes.find((x) => x.id === id)?.name ?? "—";
   const clName = (id: string, lv?: string) => { const n = levelsOf(classes, id).find((x) => x.id === lv)?.name; return n ? `${cName(id)} — ${n}` : cName(id); };
   const sName = (id: string) => students.find((x) => x.id === id)?.fullName ?? "—";
   const summaries = useMemo(() => teachers.map((tc) => ({ tc, sum: teacherAttendanceSummary(records, tc.id) })), [teachers, records]);
-  const ranked = useMemo(() => (activeYear && classId ? rankClass(assessments, classId, activeYear.id, levelId) : []), [assessments, classId, activeYear, levelId]);
+  const subjectOptions = useMemo(() => (activeYear && classId ? scoredSubjects(assessments, classId, activeYear.id, levelId) : []), [assessments, classId, activeYear, levelId]);
+  const [subjectSel, setSubjectSel] = useState("");
+  const rankSubjectName = subjectOptions.includes(subjectSel) ? subjectSel : subjectOptions[0] ?? "";
+  const ranked = useMemo(() => (activeYear && classId && rankSubjectName ? rankSubject(assessments, classId, activeYear.id, rankSubjectName, levelId) : []), [assessments, classId, activeYear, levelId, rankSubjectName]);
+  const averages = useMemo(() => activeYear ? rankClass(assessments.filter(a => a.tenant_id === tenantId), classId, activeYear.id, levelId) : [], [assessments, tenantId, classId, activeYear, levelId]);
+  const multiSubject = averages.some(r => r.subjects > 1);
+  const startPublish = () => {
+    const db = useDb.getState();
+    if (!activeYear || !user || user.role !== 'education_head' || !db.tenantId || !db.tenantSlug) return;
+    const scope = { classId, academicYearId: activeYear.id, ...(levelId ? { levelId } : {}) };
+    const results = prepareScoreResults(db, scope);
+    if (!results) { toast.error(e.publishIncomplete); return; }
+    setPublication({ ...scope, id: crypto.randomUUID(), tenant_id: db.tenantId, schoolSlug: db.tenantSlug, publishedBy: user.id, publishedAt: new Date().toISOString(), results });
+  };
+  const sendScores = async () => {
+    if (!publication || publishBusy) return;
+    setPublishBusy(true);
+    try {
+      const result = await submitOrQueue({ kind: 'score_publish', data: publication }, e.publishScores);
+      if (!result.ok) { toast.error(result.error); return; }
+      toast.success(result.queued ? e.queued : e.published); setPublication(null);
+    } catch { toast.error(t.students.failed); } finally { setPublishBusy(false); }
+  };
   const scoredCount = new Set(assessments.filter((a) => a.academicYearId === activeYear?.id).map((a) => a.studentId)).size;
 
   const clash: { error: ScheduleError; withText?: string } | null = useMemo(() => {
@@ -117,7 +145,7 @@ function Education() {
   return (
     <div className="pb-24 md:pb-6">
       {tab !== "dashboard" && <BackToDashboard to="/education" />}
-      <PageHeader title={tab === "dashboard" ? de.home : de[tab]} description={tab === "dashboard" ? e.description : e.views[tab]} icon={NotebookPen} actions={manage && action ? <Button className="tap hidden min-h-11 md:inline-flex" onClick={action?.run}><Plus className="h-4 w-4" />{action?.label}</Button> : undefined} />
+      <PageHeader title={tab === "dashboard" ? de.home : de[tab]} description={tab === "dashboard" ? e.description : e.views[tab]} icon={NotebookPen} actions={manage && action && (tab === "attendance" || assign) ? <Button className="tap hidden min-h-11 md:inline-flex" onClick={action?.run}><Plus className="h-4 w-4" />{action?.label}</Button> : undefined} />
 
       {tab === "dashboard" && (
         <>
@@ -128,8 +156,8 @@ function Education() {
             <StatCard label={e.scored} value={scoredCount} icon={GraduationCap} />
           </div>
           {manage && <QuickActions actions={[
-            { label: e.quick.teacher, icon: UserRound, run: create.teachers.run },
-            { label: e.quick.lesson, icon: CalendarClock, run: create.timetable.run },
+            ...(assign ? [{ label: e.quick.teacher, icon: UserRound, run: create.teachers.run },
+            { label: e.quick.lesson, icon: CalendarClock, run: create.timetable.run }] : []),
             { label: e.quick.attendance, icon: ClipboardCheck, run: create.attendance.run },
           ]} />}
           <div className="mb-5 grid gap-3 lg:grid-cols-2">
@@ -161,7 +189,7 @@ function Education() {
         <Records headers={[e.name, e.code, e.classes, e.status]} emptyTitle={e.noTeachers}
           rows={teachers.map((tc) => ({
             id: tc.id,
-            ...(manage ? { onOpen: () => setTeacherEdit({ id: tc.id, fullName: tc.fullName, phone: tc.phone, gender: tc.gender, status: tc.status, classIds: tc.classIds, ...(tc.levelKeys ? { levelKeys: tc.levelKeys } : {}), joinDate: tc.joinDate }) } : {}),
+            ...(assign ? { onOpen: () => setTeacherEdit({ id: tc.id, fullName: tc.fullName, phone: tc.phone, gender: tc.gender, status: tc.status, classIds: tc.classIds, ...(tc.levelKeys ? { levelKeys: tc.levelKeys } : {}), joinDate: tc.joinDate }) } : {}),
             cells: [tc.fullName, tc.code, tc.classIds.map(cName).join("፣ ") || "—", <StatusBadge label={e.statuses[tc.status]} tone={tc.status === "active" ? "success" : "muted"} />],
           }))} />
       )}
@@ -173,7 +201,7 @@ function Education() {
           <Records headers={[e.start, e.subject, e.class, e.teacher, e.room]} emptyTitle={e.noLessons} list={[0, 1, 2, 3]}
             rows={lessons.filter((l) => l.day === day && l.academicYearId === activeYear?.id).sort((a, b) => a.start.localeCompare(b.start)).map((l) => ({
               id: l.id,
-              ...(manage ? { onOpen: () => setLessonEdit({ id: l.id, classId: l.classId, ...(l.level_id ? { level_id: l.level_id } : {}), teacherId: l.teacherId, subject: l.subject, day: l.day, start: l.start, end: l.end, room: l.room }) } : {}),
+              ...(assign ? { onOpen: () => setLessonEdit({ id: l.id, classId: l.classId, ...(l.level_id ? { level_id: l.level_id } : {}), teacherId: l.teacherId, subject: l.subject, day: l.day, start: l.start, end: l.end, room: l.room }) } : {}),
               cells: [`${l.start}–${l.end}`, l.subject, clName(l.classId, l.level_id), tName(l.teacherId), l.room || "—"],
             }))} />
         </>
@@ -191,15 +219,20 @@ function Education() {
       {tab === "scores" && (
         <>
           <p className="mb-3 rounded-xl bg-accent p-3 text-sm text-navy">{e.scoreRule}</p>
-          <div className="mb-3 grid max-w-2xl gap-3 sm:grid-cols-2"><Field label={e.selectClass}><select aria-label={e.selectClass} className={selectClass} value={classId} onChange={(ev) => { setClassId(ev.target.value); setLevelId(undefined); }}>{yearClasses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field><LevelPick classes={classes} classId={classId} value={levelId} onChange={setLevelId} /></div>
-          <Records headers={[e.rank, e.student, e.average, e.level, e.subjects]} emptyTitle={e.noScores}
-            rows={ranked.map((r) => ({ id: r.studentId, cells: [String(r.rank), sName(r.studentId), String(r.average), e.levels[r.level], String(r.subjects)] }))} />
+          <div className="mb-3 grid max-w-3xl gap-3 sm:grid-cols-3"><Field label={e.selectClass}><select aria-label={e.selectClass} className={selectClass} value={classId} onChange={(ev) => { setClassId(ev.target.value); setLevelId(undefined); }}>{yearClasses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field><LevelPick classes={classes} classId={classId} value={levelId} onChange={setLevelId} /><Field label={e.rankSubject}><select aria-label={e.rankSubject} className={selectClass} value={rankSubjectName} onChange={(ev) => setSubjectSel(ev.target.value)}>{subjectOptions.map((x) => <option key={x} value={x}>{x}</option>)}</select></Field></div>
+          <p className="mb-3 text-sm text-muted-foreground">{e.rankRule}</p>
+          {user?.role === 'education_head' && <div className="mb-4"><Button className="tap" onClick={startPublish} disabled={!ranked.length || publishBusy}>{e.publishScores}</Button></div>}
+          <Records headers={[e.rank, e.student, e.score100, e.level, ...(multiSubject ? [e.average, e.averageRank] : [])]} emptyTitle={e.noScores}
+            rows={ranked.map((r) => { const overall = averages.find(a => a.studentId === r.studentId); return { id: r.studentId, cells: [String(r.rank), sName(r.studentId), String(r.score), e.levels[r.level], ...(multiSubject ? [overall && overall.subjects > 1 ? String(overall.average) : '—', overall && overall.subjects > 1 ? String(overall.rank) : '—'] : [])] }; })} />
         </>
       )}
 
-      {manage && action && <Fab label={action.label} onClick={action.run} />}
+      <Dialog open={!!publication} onOpenChange={open => { if (!open && !publishBusy) setPublication(null); }}>
+        {publication && <SafeDialogContent><DialogHeader className={safeDialog.header}><DialogTitle>{e.publishConfirm}</DialogTitle><DialogDescription>{e.publishHint}</DialogDescription></DialogHeader><DialogBody className="space-y-4"><p className="break-words font-semibold">{clName(publication.classId, publication.levelId)} · {activeYear?.name}</p><Records headers={[e.student, e.subjects, e.average, e.rank]} emptyTitle={e.noScores} rows={publication.results.map(r => ({ id: r.studentId, cells: [sName(r.studentId), String(r.subjects.length), String(r.average), String(r.rank)] }))} /></DialogBody><DialogFooter className={safeDialog.footer}><Button variant="outline" disabled={publishBusy} onClick={() => setPublication(null)}>{c.cancel}</Button><Button disabled={publishBusy} onClick={sendScores}>{e.publishScores}</Button></DialogFooter></SafeDialogContent>}
+      </Dialog>
+      {manage && action && (tab === "attendance" || assign) && <Fab label={action.label} onClick={action.run} />}
 
-      {teacherEdit && (
+      {teacherEdit && assign && (
         <Editor title={teacherEdit.id ? e.editTeacher : e.addTeacher} close={() => setTeacherEdit(null)} submit={saveTeacher} busy={false}>
           <Text label={e.name} value={teacherEdit.fullName} onChange={(v) => setTeacherEdit({ ...teacherEdit, fullName: v })} required />
           <div className="grid gap-4 sm:grid-cols-2">
@@ -234,7 +267,7 @@ function Education() {
         </Editor>
       )}
 
-      {lessonEdit && (
+      {lessonEdit && assign && (
         <Editor title={lessonEdit.id ? e.editLesson : e.addLesson} close={() => setLessonEdit(null)} submit={saveLesson} busy={false}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Pick label={e.class} value={lessonEdit.classId} onChange={(v) => setLessonEdit({ ...lessonEdit, classId: v, level_id: undefined })} options={yearClasses} />
@@ -253,7 +286,7 @@ function Education() {
             </div>
           )}
           {lessonEdit.id && manage && (
-            <Button type="button" variant="outline" className="tap min-h-11 w-full text-destructive" onClick={() => { useDb.getState().removeSchedule(lessonEdit.id!); setLessonEdit(null); toast.success(e.saved); }}><Trash2 className="h-4 w-4" />{e.removeLesson}</Button>
+            <Button type="button" variant="outline" className="tap min-h-11 w-full text-destructive" onClick={() => { if (lessonEdit.id) useDb.getState().removeSchedule(lessonEdit.id); setLessonEdit(null); toast.success(e.saved); }}><Trash2 className="h-4 w-4" />{e.removeLesson}</Button>
           )}
         </Editor>
       )}

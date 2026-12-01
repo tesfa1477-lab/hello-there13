@@ -7,6 +7,10 @@ export const Route = createFileRoute("/$schoolSlug/_authed/departments")({
     meta: [
       { title: "መምሪያዎች — የሰንበት ትምህርት ቤት አስተዳደር" },
       { name: "description", content: "መምሪያዎችና አባላት" },
+      { property: "og:title", content: "መምሪያዎች — የሰንበት ትምህርት ቤት አስተዳደር" },
+      { property: "og:description", content: "መምሪያዎችና አባላት" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: Page,

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { NotebookPen, Pencil, Plus, Trash2 } from "lucide-react";
+import { NotebookPen, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useDb } from "@/stores/db";
 import { useCurrentUser } from "@/hooks/use-session";
@@ -13,7 +13,7 @@ import { Editor, Pick, Records, Text, selectClass } from "@/components/finance/M
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { inLevel } from "@/lib/rules/classes";
-import { assignedClassesForTeacher, assignedLessonsForTeacher, COURSEWORK_MAX, EXAM_MAX, finalScore, rankClass, searchRoster, validScore } from "@/lib/rules/education";
+import { assignedClassesForTeacher, assignedLessonsForTeacher, COURSEWORK_MAX, EXAM_MAX, finalScore, rankSubject, searchRoster, teacherCanEnterScore, teacherSubjects, validScore } from "@/lib/rules/education";
 import { submitOrQueue } from "@/lib/sync-queue";
 import type { Assessment, AssessmentItem } from "@/types/models";
 import { t } from "@/i18n";
@@ -24,7 +24,7 @@ type ItemDraft = { id: string; label: string; score: string; max: string };
 type ScoreDraft = { studentId: string; subject: string; mode: "standard" | "custom"; coursework: string; exam: string; items: ItemDraft[] };
 
 const newItem = (n: number, max = "10"): ItemDraft => ({ id: crypto.randomUUID(), label: `${e.itemDefault} ${n}`, score: "", max });
-const blank = (subject = ""): ScoreDraft => ({ studentId: "", subject, mode: "standard", coursework: "", exam: "", items: [newItem(1)] });
+const blank = (subject = ""): ScoreDraft => ({ studentId: "", subject, mode: "custom", coursework: "", exam: "", items: [newItem(1)] });
 const fromAssessment = (a: Assessment): Pick<ScoreDraft, "mode" | "coursework" | "exam" | "items"> => a.items?.length
   ? { mode: "custom", coursework: "", exam: "", items: a.items.map((i) => ({ id: i.id, label: i.label, score: String(i.score), max: String(i.max) })) }
   : { mode: "standard", coursework: String(a.coursework), exam: String(a.exam), items: [newItem(1)] };
@@ -60,16 +60,20 @@ function TeacherScores({ quick }: { quick?: Quick | undefined }) {
     return schoolClass ? `${schoolClass.name}${levelName ? ` — ${levelName}` : ""}` : "—";
   };
   const studentName = (id: string) => db.students.find((student) => student.id === id)?.fullName ?? "—";
-  const classLessons = assignedLessons.filter((lesson) => lesson.classId === effectiveClassId && (!levelId || !lesson.level_id || lesson.level_id === levelId));
-  const subjects = [...new Set(classLessons.map((lesson) => lesson.subject))];
+  const subjects = useMemo(
+    () => user && activeYear && effectiveClassId ? teacherSubjects(user, db.teachers, db.classes, db.lessonSchedules, effectiveClassId, activeYear.id, levelId) : [],
+    [user, db.teachers, db.classes, db.lessonSchedules, effectiveClassId, activeYear, levelId],
+  );
+  const [rankSubjectSel, setRankSubjectSel] = useState("");
+  const rankSubjectName = subjects.includes(rankSubjectSel) ? rankSubjectSel : subjects[0] ?? "";
   const roster = db.students.filter((student) => student.status === "active" && student.enrollments.some((enrollment) => enrollment.classId === effectiveClassId && enrollment.academicYearId === activeYear?.id && enrollment.status === "enrolled") && inLevel(student.level_id, levelId));
   const matches = searchRoster(roster, search);
   const ranked = useMemo(
-    () => activeYear && effectiveClassId ? rankClass(db.assessments, effectiveClassId, activeYear.id, levelId) : [],
-    [db.assessments, effectiveClassId, activeYear, levelId],
+    () => activeYear && effectiveClassId && rankSubjectName ? rankSubject(db.assessments, effectiveClassId, activeYear.id, rankSubjectName, levelId) : [],
+    [db.assessments, effectiveClassId, activeYear, levelId, rankSubjectName],
   );
   const listIds = new Set(searchRoster(roster, listSearch).map((student) => student.id));
-  const entered = db.assessments.filter((a) => a.classId === effectiveClassId && a.academicYearId === activeYear?.id && inLevel(a.level_id, levelId) && (!listSearch.trim() || listIds.has(a.studentId)));
+  const entered = db.assessments.filter((a) => !!user && teacherCanEnterScore(user, db.teachers, db.classes, db.students, db.lessonSchedules, a) && a.classId === effectiveClassId && a.academicYearId === activeYear?.id && inLevel(a.level_id, levelId) && (!listSearch.trim() || listIds.has(a.studentId)));
 
   const items: AssessmentItem[] | undefined = scoreEdit?.mode === "custom"
     ? scoreEdit.items.map((i) => ({ id: i.id, label: i.label.trim(), score: Number(i.score), max: Number(i.max) }))
@@ -118,7 +122,7 @@ function TeacherScores({ quick }: { quick?: Quick | undefined }) {
     : matches).map((student) => ({ id: student.id, name: `${student.fullName} · ${student.code}` }));
 
   const editor = scoreEdit && scoreDraft ? (
-    <Editor title={`${e.addScore} · ${className(effectiveClassId, levelId)}`} close={() => { if (!busy) setScoreEdit(null); }} submit={saveScore} busy={busy}>
+    <Editor title={`${db.assessments.some((a) => a.studentId === scoreEdit.studentId && a.subject === scoreEdit.subject && a.classId === effectiveClassId && a.academicYearId === activeYear?.id && inLevel(a.level_id, levelId)) ? e.editScore : e.addScore} · ${className(effectiveClassId, levelId)}`} close={() => { if (!busy) setScoreEdit(null); }} submit={saveScore} busy={busy}>
       {!assignedLessons.length && <p role="alert" className="rounded-xl bg-accent p-3 text-sm text-navy">{e.noAssignedClasses}</p>}
       <Field label={e.searchStudent} htmlFor="score-student-search"><Input id="score-student-search" type="search" className="tap min-h-11" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={e.searchStudent} /></Field>
       {search.trim() && !matches.length && <p className="text-sm text-muted-foreground">{e.noStudentMatch}</p>}
@@ -126,14 +130,14 @@ function TeacherScores({ quick }: { quick?: Quick | undefined }) {
       <Pick label={e.subject} value={scoreEdit.subject} onChange={(subject) => changeScoreSelection({ subject })} options={subjects.map((subject) => ({ id: subject, name: subject }))} />
       <Field label={e.scoreMode} htmlFor="score-mode"><select id="score-mode" className={selectClass} value={scoreEdit.mode} onChange={(event) => setScoreEdit({ ...scoreEdit, mode: event.target.value === "custom" ? "custom" : "standard" })}><option value="standard">{e.modeStandard}</option><option value="custom">{e.modeCustom}</option></select></Field>
       {scoreEdit.mode === "standard" ? <div className="grid gap-4 sm:grid-cols-2">
-        <Text label={e.coursework} type="number" min={0} step="0.5" value={scoreEdit.coursework} onChange={(coursework) => setScoreEdit({ ...scoreEdit, coursework })} required />
-        <Text label={e.exam} type="number" min={0} step="0.5" value={scoreEdit.exam} onChange={(exam) => setScoreEdit({ ...scoreEdit, exam })} required />
+        <Text label={e.coursework} type="number" min={0} step="any" value={scoreEdit.coursework} onChange={(coursework) => setScoreEdit({ ...scoreEdit, coursework })} required />
+        <Text label={e.exam} type="number" min={0} step="any" value={scoreEdit.exam} onChange={(exam) => setScoreEdit({ ...scoreEdit, exam })} required />
       </div> : <fieldset className="space-y-3" data-testid="score-items">
         <p className="text-sm text-muted-foreground">{e.customRule}</p>
         {scoreEdit.items.map((item, index) => <div key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl border p-3 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_auto] sm:items-end">
           <Field label={e.itemLabel} htmlFor={`item-label-${item.id}`} className="col-span-2 sm:col-span-1"><Input id={`item-label-${item.id}`} className="tap min-h-11 min-w-0" value={item.label} onChange={(event) => patchItem(item.id, { label: event.target.value })} required /></Field>
-          <Field label={e.itemScore} htmlFor={`item-score-${item.id}`}><Input id={`item-score-${item.id}`} type="number" min={0} step="0.5" className="tap min-h-11 min-w-0" value={item.score} onChange={(event) => patchItem(item.id, { score: event.target.value })} required /></Field>
-          <Field label={e.itemMax} htmlFor={`item-max-${item.id}`}><Input id={`item-max-${item.id}`} type="number" min={1} step="0.5" className="tap min-h-11 min-w-0" value={item.max} onChange={(event) => patchItem(item.id, { max: event.target.value })} required /></Field>
+          <Field label={e.itemScore} htmlFor={`item-score-${item.id}`}><Input id={`item-score-${item.id}`} type="number" min={0} step="any" className="tap min-h-11 min-w-0" value={item.score} onChange={(event) => patchItem(item.id, { score: event.target.value })} required /></Field>
+          <Field label={e.itemMax} htmlFor={`item-max-${item.id}`}><Input id={`item-max-${item.id}`} type="number" min={1} step="any" className="tap min-h-11 min-w-0" value={item.max} onChange={(event) => patchItem(item.id, { max: event.target.value })} required /></Field>
           <Button type="button" variant="ghost" size="icon" className="tap self-end" aria-label={`${e.removeItem} ${index + 1}`} disabled={scoreEdit.items.length < 2} onClick={() => setScoreEdit({ ...scoreEdit, items: scoreEdit.items.filter((i) => i.id !== item.id) })}><Trash2 className="h-4 w-4" /></Button>
         </div>)}
         <Button type="button" variant="outline" className="tap min-h-11" onClick={() => setScoreEdit({ ...scoreEdit, items: [...scoreEdit.items, newItem(scoreEdit.items.length + 1)] })}><Plus className="h-4 w-4" />{e.addItem}</Button>
@@ -150,20 +154,22 @@ function TeacherScores({ quick }: { quick?: Quick | undefined }) {
     <PageHeader title={e.teacherScores} description={e.teacherWorkspaceHint} icon={NotebookPen} actions={<Button data-testid="teacher-add-score" className="tap hidden min-h-11 md:inline-flex" onClick={openScore}><Plus className="h-4 w-4" />{e.addScore}</Button>} />
     <section data-testid="teacher-scores-view" className="space-y-4">
       <p className="rounded-xl bg-accent p-3 text-sm text-navy">{e.scoreRule}</p>
-      <div className="grid max-w-3xl gap-3 sm:grid-cols-3">
+      <div className="grid max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label={e.selectClass}><select aria-label={e.selectClass} className={selectClass} value={effectiveClassId} onChange={(event) => { setClassId(event.target.value); setLevelId(undefined); }}>{assignedClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}</option>)}</select></Field>
         <LevelPick classes={db.classes} classId={effectiveClassId} value={levelId} onChange={setLevelId} />
+        <Field label={e.rankSubject}><select aria-label={e.rankSubject} className={selectClass} value={rankSubjectName} onChange={(event) => setRankSubjectSel(event.target.value)}>{subjects.map((subject) => <option key={subject} value={subject}>{subject}</option>)}</select></Field>
         <Field label={e.searchStudent} htmlFor="score-list-search"><Input id="score-list-search" type="search" className="tap min-h-11" value={listSearch} onChange={(event) => setListSearch(event.target.value)} /></Field>
       </div>
-      <Records headers={[e.rank, e.student, e.average, e.level, e.subjects]} emptyTitle={e.noScores} rows={ranked.filter((row) => !listSearch.trim() || listIds.has(row.studentId)).map((row) => ({
+      <p className="text-sm text-muted-foreground">{e.rankRule}</p>
+      <Records headers={[e.rank, e.student, e.score100, e.level]} emptyTitle={e.noScores} rows={ranked.filter((row) => !listSearch.trim() || listIds.has(row.studentId)).map((row) => ({
         id: row.studentId,
-        cells: [String(row.rank), studentName(row.studentId), String(row.average), e.levels[row.level], String(row.subjects)],
+        cells: [String(row.rank), studentName(row.studentId), String(row.score), e.levels[row.level]],
       }))} />
       <h2 className="font-semibold text-navy">{e.enteredScores}</h2>
-      <Records headers={[e.student, e.subject, e.final, ""]} emptyTitle={e.noEntered} rows={entered.map((a) => ({
+      <Records headers={[e.student, e.subject, e.final]} emptyTitle={e.noEntered} rows={entered.map((a) => ({
         id: a.id,
         onOpen: () => editScore(a),
-        cells: [studentName(a.studentId), a.subject, String(finalScore(a)), <Button type="button" variant="outline" size="sm" className="tap" aria-label={`${e.editScore} — ${studentName(a.studentId)} — ${a.subject}`} onClick={() => editScore(a)}><Pencil className="h-4 w-4" />{e.editScore}</Button>],
+        cells: [studentName(a.studentId), a.subject, String(finalScore(a))],
       }))} />
     </section>
     <Fab label={e.addScore} onClick={openScore} />

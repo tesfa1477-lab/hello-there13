@@ -31,6 +31,8 @@ use the editor.
 
 ## Project rules
 
+- Score publication stores immutable tenant/class/year/level batches through the REST/IndexedDB pipeline; student dialogs select only the signed-in student's published snapshot, so later draft edits stay private until republished.
+
 - School entry redirects run in a browser-only index route with tenant-matched session checks; tenant consumers subscribe to school records through the parent context so persisted registrations and edits stay reactive.
 - All UI text comes from `src/i18n/am/*` dictionaries (`t` from `@/i18n`); never hardcode English UI strings, so more languages can plug in later.
 - App data lives in the zustand store `src/stores/db.ts` (seeded from `src/data/mock.ts`); business rules live in pure functions under `src/lib/rules/` so they can be unit-tested and mirrored by the future PHP backend.
@@ -55,3 +57,9 @@ use the editor.
 - Report samples are completed only for explicitly designated demo tenants; empty-state restoration fills missing sources without replacing records or credentials, so real-school datasets remain clean.
 - Report windows use an explicit calendar and normalized Gregorian storage dates; undated assessments use academic-year overlap, so valid records are not silently dropped by period or calendar differences.
 - Non-demo schools start with empty Phase 3 department records (no generic samples); store v10 strips untouched `${tenantId}-p3-*` samples, so new schools never show identical ግንኙነት/ኪነ-ጥበብ/መዝሙር/ጸሐፊ report rows.
+
+- Teacher assignments are canonical education records mirrored to class/account links; teacher, schedule, score, and credential mutations validate the active session scope before writing, so stale links or school switches cannot grant access.
+
+- Dashboard dialog triggers accept the shared hero action classes, with wrapping labels and auto-height buttons, so personal actions remain inside the banner at narrow widths.
+
+- Entered teacher score rows open the shared score editor directly, without inline actions; this keeps one viewport-safe form and the existing scoped offline save pipeline.

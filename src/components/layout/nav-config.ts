@@ -122,13 +122,19 @@ export const TEACHER_NAV: NavItem[] = [
   { key: "attendance", to: "/attendance", label: t.nav.attendance, short: t.nav.attendanceShort, icon: ClipboardCheck, perm: "attendance.view", accent: "success", group: "academic" },
 ];
 
+export const DEVELOPMENT_NAV: NavItem[] = [
+  { key: "dashboard", to: "/dashboard", label: t.nav.dashboard, short: t.nav.dashboard, icon: LayoutDashboard, perm: "dashboard.view", accent: "brand", group: "main" },
+  { key: "development", to: "/development", label: t.nav.development, short: t.nav.development, icon: Sprout, perm: "development.view", accent: "success", group: "community" },
+  { key: "reports", to: "/reports", label: t.nav.reports, short: t.nav.reports, icon: BarChart3, perm: "reports.view", accent: "teal", group: "system" },
+];
+
 /** Four thumb-reach shortcuts per role for the mobile bottom bar. */
 const PRIMARY: Record<LegacyRole, string[]> = {
   manager: ["dashboard", "students", "attendance", "finance"],
   finance: ["dashboard", "finance", "reports", "announcements"],
   asset: ["dashboard", "assets", "events", "reports"],
   teacher: ["dashboard", "t-scores", "attendance", "announcements"],
-  development: ["dashboard", "development", "tasks", "announcements"],
+  development: ["dashboard", "development", "reports", "announcements"],
   mezmur: ["dashboard", "mezmur", "events", "announcements"],
   student: ["dashboard", "attendance", "mezmur", "announcements"],
 };
@@ -154,6 +160,9 @@ export function navFor(role: Role | undefined): NavItem[] {
   }
   if (role === "teacher") {
     return [...TEACHER_NAV.filter((item) => can(role, item.perm)), ...sharedNavFor(role)];
+  }
+  if (role === "development_head" || role === "development") {
+    return [...DEVELOPMENT_NAV.filter((item) => can(role, item.perm)), ...sharedNavFor(role)];
   }
   const hidden = (role && HIDDEN_FOR[role]) || [];
   return NAV.filter((n) => can(role, n.perm) && !hidden.includes(n.key));

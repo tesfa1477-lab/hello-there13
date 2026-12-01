@@ -13,8 +13,9 @@ describe("role-isolated navigation", () => {
     expect(keys("school_manager")).toEqual(expect.arrayContaining(["dashboard", "students", "classes", "attendance", "finance", "assets", "reports", "mezmur", "events", "tasks", "announcements", "departments", "admin"]));
     for (const k of hidden) expect(keys("school_manager")).not.toContain(k);
   });
-  it("teacher has schedule and score entry but no students or divisions access", () => {
-    expect(keys("teacher")).toEqual(expect.arrayContaining(["dashboard", "t-schedule", "t-scores", "classes", "attendance"]));
+  it("teacher has class details and score entry without a standalone timetable", () => {
+    expect(keys("teacher")).toEqual(expect.arrayContaining(["dashboard", "t-scores", "classes", "attendance"]));
+    expect(navFor("teacher").some((item) => item.key === "t-schedule" || item.tab === "timetable")).toBe(false);
     expect(keys("teacher")).not.toContain("students");
     expect(keys("teacher")).not.toContain("divisions");
     expect(can("teacher", "students.view")).toBe(false);

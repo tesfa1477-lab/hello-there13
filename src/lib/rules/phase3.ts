@@ -20,6 +20,9 @@ export function workspaceAllows(role: User['role'] | undefined, path: string): b
   if (role === 'teacher' && segments.includes('students')) return false;
   if (SHARED_SEGMENTS.has(segment)) return true;
   if ((role === 'school_manager' || role === 'manager') && CHAIRPERSON_HIDDEN_DEPARTMENTS.has(segment)) return false;
+  if (role === 'development_head' || role === 'development') {
+    return segment === 'dashboard' || segment === 'development' || segment === 'reports' || segment === 'profile' || segment === 'notifications';
+  }
   const own: Partial<Record<User['role'],string>> = {mezmur_head:'mezmur',mezmur:'mezmur',arts_head:'arts',communication_head:'communication',secretary:'secretary'};
   const workspace = role ? own[role] : undefined;
   if (!workspace) return true;

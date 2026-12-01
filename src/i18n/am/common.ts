@@ -113,6 +113,7 @@ export const common = {
     asset_head: "የንብረት ክፍል ኃላፊ",
     mezmur_head: "የመዝሙር ክፍል ኃላፊ",
     arts_head: "የኪነ-ጥበብ ክፍል ኃላፊ",
+    development_head: "የልማት ክፍል ኃላፊ",
     department_member: "የክፍል አባል",
 
     manager: "የሰንበት ትምህርት ቤቱ ሰብሳቢ",
@@ -134,6 +135,7 @@ export const common = {
     asset_head: "የንብረት ክፍል ኃላፊ",
     mezmur_head: "የመዝሙር ክፍል ኃላፊ",
     arts_head: "የኪነ-ጥበብ ክፍል ኃላፊ",
+    development_head: "የልማት ክፍል ኃላፊ",
     department_member: "የክፍል አባል",
 
     manager: "የትምህርት ቤት ሥራ አስኪያጅ",
